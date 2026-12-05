@@ -20,6 +20,12 @@
 #define S_GOT_IT        @"Đã hiểu"
 #define S_NEED_PICK     @"Hãy chọn vị trí trên bản đồ trước (nhấn giữ để ghim)."
 
+#define S_INTRO_TITLE   @"Giới thiệu FakeGPS"
+#define S_VERSION       @"Phiên bản 1.2"
+
+#define FGPS_IDLE_ALPHA 0.3   // độ mờ của nút nổi khi không dùng
+#define FGPS_IDLE_DELAY 3.0   // sau bao nhiêu giây thì nút mờ đi
+
 #pragma mark - Cấu hình / trạng thái
 
 static NSString *const kEnabled  = @"LocationSpoofingEnabled";
@@ -27,6 +33,7 @@ static NSString *const kLat      = @"latitude";
 static NSString *const kLon      = @"longitude";
 static NSString *const kBtnRight = @"FGPSButtonRight";
 static NSString *const kBtnY     = @"FGPSButtonY";
+static NSString *const kIntroSeen = @"FGPSIntroSeen";
 
 static BOOL gBypass = NO;   // true khi chính tweak cần đọc toạ độ thật (vd. kết quả tìm kiếm)
 
@@ -92,6 +99,112 @@ static UIViewController *FGPSTopVC(void) {
     return vc;
 }
 
+#pragma mark - Màn hình giới thiệu
+
+static NSAttributedString *FGPSIntroText(void) {
+    NSArray *sections = @[
+        @[@"FakeGPS là gì?",
+          @"Công cụ đặt vị trí GPS giả cho app mà bạn đã chèn tweak này vào. App sẽ nhận vị trí bạn chọn trên bản đồ thay cho vị trí thật."],
+        @[@"Hướng dẫn sử dụng",
+          @"Bước 1: Chạm nút tròn nổi trên màn hình để mở bản đồ.\nBước 2: Nhấn giữ trên bản đồ để ghim điểm muốn giả, hoặc gõ địa chỉ vào ô tìm kiếm rồi bấm Tìm.\nBước 3: Bấm \"Xác nhận vị trí\", chọn \"Đồng ý\" để lưu.\nBước 4: Gạt công tắc ở góc trên bên trái để bật định vị giả. Gạt lại để tắt.\nBước 5: Bấm \"Đóng bản đồ\". Nếu app chưa nhận vị trí mới, hãy thoát hẳn app rồi mở lại.\n\nMuốn đổi sang vị trí khác: mở bản đồ, ghim điểm mới rồi xác nhận lại."],
+        @[@"Nút nổi",
+          @"Kéo để di chuyển, thả ra sẽ tự hít vào mép màn hình. Nút tự mờ đi sau vài giây không dùng, chạm hoặc kéo là sáng lại. Viền xanh lá nghĩa là định vị giả đang bật."],
+        @[@"Lưu ý",
+          @"• Chỉ có tác dụng trong app đã chèn tweak, mỗi app lưu vị trí riêng.\n• Không thay đổi vị trí gửi lên iCloud hay Tìm của tôi (Find My).\n• Khi app cập nhật từ App Store, tweak có thể mất và cần chèn lại.\n• Một số app có thể phát hiện vị trí giả."],
+        @[@"Tác giả",
+          @"Châu Phong\nSĐT / Zalo: 0833434322"],
+    ];
+    NSMutableAttributedString *r = [NSMutableAttributedString new];
+    NSDictionary *hAttr = @{NSFontAttributeName: [UIFont boldSystemFontOfSize:17],
+                            NSForegroundColorAttributeName: UIColor.labelColor};
+    NSDictionary *bAttr = @{NSFontAttributeName: [UIFont systemFontOfSize:15],
+                            NSForegroundColorAttributeName: UIColor.secondaryLabelColor};
+    for (NSArray *sec in sections) {
+        [r appendAttributedString:[[NSAttributedString alloc] initWithString:[sec[0] stringByAppendingString:@"\n"] attributes:hAttr]];
+        [r appendAttributedString:[[NSAttributedString alloc] initWithString:[sec[1] stringByAppendingString:@"\n\n"] attributes:bAttr]];
+    }
+    return r;
+}
+
+@interface FGPSIntroViewController : UIViewController
+@end
+
+@implementation FGPSIntroViewController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+
+    UILabel *title = [UILabel new];
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+    title.text = S_INTRO_TITLE;
+    title.font = [UIFont boldSystemFontOfSize:22];
+    title.textAlignment = NSTextAlignmentCenter;
+    [self.view addSubview:title];
+
+    UILabel *ver = [UILabel new];
+    ver.translatesAutoresizingMaskIntoConstraints = NO;
+    ver.text = S_VERSION;
+    ver.font = [UIFont systemFontOfSize:13];
+    ver.textColor = UIColor.tertiaryLabelColor;
+    ver.textAlignment = NSTextAlignmentCenter;
+    [self.view addSubview:ver];
+
+    UITextView *tv = [UITextView new];
+    tv.translatesAutoresizingMaskIntoConstraints = NO;
+    tv.editable = NO;
+    tv.backgroundColor = UIColor.clearColor;
+    tv.attributedText = FGPSIntroText();
+    tv.textContainerInset = UIEdgeInsetsMake(8, 12, 8, 12);
+    [self.view addSubview:tv];
+
+    UIButton *ok = [UIButton buttonWithType:UIButtonTypeSystem];
+    ok.translatesAutoresizingMaskIntoConstraints = NO;
+    [ok setTitle:S_GOT_IT forState:UIControlStateNormal];
+    ok.titleLabel.font = [UIFont boldSystemFontOfSize:16];
+    ok.backgroundColor = UIColor.systemBlueColor;
+    [ok setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    ok.layer.cornerRadius = 10;
+    ok.contentEdgeInsets = UIEdgeInsetsMake(12, 16, 12, 16);
+    [ok addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:ok];
+
+    UIButton *zalo = [UIButton buttonWithType:UIButtonTypeSystem];
+    zalo.translatesAutoresizingMaskIntoConstraints = NO;
+    [zalo setTitle:@"Liên hệ tác giả qua Zalo" forState:UIControlStateNormal];
+    zalo.titleLabel.font = [UIFont boldSystemFontOfSize:16];
+    zalo.backgroundColor = UIColor.secondarySystemFillColor;
+    zalo.layer.cornerRadius = 10;
+    zalo.contentEdgeInsets = UIEdgeInsetsMake(12, 16, 12, 16);
+    [zalo addTarget:self action:@selector(openZalo) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:zalo];
+
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [zalo.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+        [zalo.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+        [zalo.bottomAnchor constraintEqualToAnchor:ok.topAnchor constant:-8],
+        [title.topAnchor constraintEqualToAnchor:safe.topAnchor constant:20],
+        [title.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+        [title.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+        [ver.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:4],
+        [ver.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+        [ver.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+        [tv.topAnchor constraintEqualToAnchor:ver.bottomAnchor constant:8],
+        [tv.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [tv.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [tv.bottomAnchor constraintEqualToAnchor:zalo.topAnchor constant:-8],
+        [ok.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+        [ok.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+        [ok.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-12],
+    ]];
+}
+- (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)openZalo {
+    NSURL *url = [NSURL URLWithString:@"https://zalo.me/0833434322"];
+    [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+}
+@end
+
 #pragma mark - Màn hình bản đồ
 
 @interface FGPSMapViewController : UIViewController <MKMapViewDelegate, UISearchBarDelegate>
@@ -102,6 +215,7 @@ static UIViewController *FGPSTopVC(void) {
     UISearchBar *_search;
     UILabel *_label;
     UISwitch *_switch;
+    UIButton *_infoBtn;
     CLGeocoder *_geocoder;
     CLLocationCoordinate2D _pin;
     BOOL _hasPin;
@@ -167,6 +281,11 @@ static UIViewController *FGPSTopVC(void) {
     _search.delegate = self;
     [top.contentView addSubview:_search];
 
+    _infoBtn = [UIButton buttonWithType:UIButtonTypeInfoLight];
+    _infoBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [_infoBtn addTarget:self action:@selector(showIntro) forControlEvents:UIControlEventTouchUpInside];
+    [top.contentView addSubview:_infoBtn];
+
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
         [top.topAnchor constraintEqualToAnchor:self.view.topAnchor],
@@ -176,7 +295,9 @@ static UIViewController *FGPSTopVC(void) {
         [_switch.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
         [_switch.centerYAnchor constraintEqualToAnchor:safe.topAnchor constant:28],
         [_search.leadingAnchor constraintEqualToAnchor:_switch.trailingAnchor constant:4],
-        [_search.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8],
+        [_infoBtn.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
+        [_infoBtn.centerYAnchor constraintEqualToAnchor:safe.topAnchor constant:28],
+        [_search.trailingAnchor constraintEqualToAnchor:_infoBtn.leadingAnchor constant:-2],
         [_search.centerYAnchor constraintEqualToAnchor:safe.topAnchor constant:28],
     ]];
 
@@ -216,6 +337,21 @@ static UIViewController *FGPSTopVC(void) {
         CLLocationCoordinate2D c = FGPSCoord();
         [self setPin:c];
         [_map setRegion:MKCoordinateRegionMake(c, MKCoordinateSpanMake(0.01, 0.01)) animated:NO];
+    }
+}
+
+- (void)showIntro {
+    FGPSIntroViewController *vc = [FGPSIntroViewController new];
+    vc.modalPresentationStyle = UIModalPresentationPageSheet;
+    [self presentViewController:vc animated:YES completion:nil];
+}
+
+// Lần đầu mở bản đồ thì tự hiện phần giới thiệu
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if (![FGPSDefaults() boolForKey:kIntroSeen]) {
+        [FGPSDefaults() setBool:YES forKey:kIntroSeen];
+        [self showIntro];
     }
 }
 
@@ -308,6 +444,7 @@ static UIViewController *FGPSTopVC(void) {
     BOOL _right;
     CGFloat _yRatio;
     BOOL _dragging;
+    NSTimer *_idleTimer;
 }
 
 - (void)viewDidLoad {
@@ -333,12 +470,30 @@ static UIViewController *FGPSTopVC(void) {
     [_btn setImage:[UIImage systemImageNamed:@"location.fill" withConfiguration:cfg] forState:UIControlStateNormal];
     _btn.tintColor = UIColor.whiteColor;
     [_btn addTarget:self action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
+    [_btn addTarget:self action:@selector(wake) forControlEvents:UIControlEventTouchDown];
     [_btn addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(pan:)]];
     [self.view addSubview:_btn];
 
     [self refreshState];
+    [self wake];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refreshState)
                                                name:NSUserDefaultsDidChangeNotification object:nil];
+}
+
+// Sáng lên khi chạm/kéo, rồi tự mờ đi sau FGPS_IDLE_DELAY giây
+- (void)wake {
+    [_idleTimer invalidate];
+    [UIView animateWithDuration:0.15 animations:^{ self->_btn.alpha = 1.0; }];
+    _idleTimer = [NSTimer scheduledTimerWithTimeInterval:FGPS_IDLE_DELAY
+                                                  target:self
+                                                selector:@selector(dim)
+                                                userInfo:nil
+                                                 repeats:NO];
+}
+
+- (void)dim {
+    if (_dragging) return;
+    [UIView animateWithDuration:0.5 animations:^{ self->_btn.alpha = FGPS_IDLE_ALPHA; }];
 }
 
 - (void)refreshState {
@@ -363,7 +518,7 @@ static UIViewController *FGPSTopVC(void) {
 
 - (void)pan:(UIPanGestureRecognizer *)g {
     UIView *v = g.view;
-    if (g.state == UIGestureRecognizerStateBegan) _dragging = YES;
+    if (g.state == UIGestureRecognizerStateBegan) { _dragging = YES; [self wake]; }
     if (g.state == UIGestureRecognizerStateChanged) {
         CGPoint t = [g translationInView:self.view];
         v.center = CGPointMake(v.center.x + t.x, v.center.y + t.y);
@@ -379,10 +534,12 @@ static UIViewController *FGPSTopVC(void) {
         [FGPSDefaults() setBool:_right forKey:kBtnRight];
         [FGPSDefaults() setDouble:_yRatio forKey:kBtnY];
         [UIView animateWithDuration:0.25 animations:^{ [self placeButton]; }];
+        [self wake];
     }
 }
 
 - (void)tapped {
+    [self wake];
     UIViewController *top = FGPSTopVC();
     if (!top || [top isKindOfClass:FGPSMapViewController.class]) return;
     FGPSMapViewController *vc = [FGPSMapViewController new];
