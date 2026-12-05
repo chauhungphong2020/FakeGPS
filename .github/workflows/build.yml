@@ -1,0 +1,20 @@
+name: Build FakeGPS.dylib
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=13.0 \
+            -fobjc-arc -Wno-deprecated-declarations -dynamiclib \
+            -install_name @rpath/FakeGPS.dylib \
+            -framework UIKit -framework Foundation -framework CoreLocation -framework MapKit \
+            -o FakeGPS.dylib FakeGPS.m
+          codesign -f -s - FakeGPS.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FakeGPS.dylib
+          path: FakeGPS.dylib
